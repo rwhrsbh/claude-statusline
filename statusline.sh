@@ -126,7 +126,9 @@ if [ "$NOCAVE" = 0 ]; then
   cdir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}; flag=$cdir/.caveman-active
   if [ -f "$flag" ] && [ ! -L "$flag" ] && [ "$(wc -c < "$flag")" -le 64 ]; then
     m=$(head -n1 "$flag" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-')
-    case $m in lite|full|ultra|wenyan|wenyan-lite|wenyan-full|wenyan-ultra|commit|review|compress) CAVE=$m ;; esac
+    # caveman 4.x modes: caveman | ultracave | megacave; older 3.x names kept.
+    [ "$m" = caveman ] && m=full
+    case $m in lite|full|ultra|ultracave|megacave|wenyan|wenyan-lite|wenyan-full|wenyan-ultra|commit|review|compress) CAVE=$m ;; esac
   fi
 fi
 

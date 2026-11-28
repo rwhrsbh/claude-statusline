@@ -157,7 +157,9 @@ if (-not $NoCaveman) {
         $fi = [IO.FileInfo]::new([IO.Path]::Combine($cdir, '.caveman-active'))
         if ($fi.Exists -and -not ($fi.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $fi.Length -le 64) {
             $m = ([IO.File]::ReadAllText($fi.FullName) -split "`n")[0].Trim().ToLowerInvariant() -replace '[^a-z0-9-]', ''
-            if ($m -match '^(lite|full|ultra|wenyan(-lite|-full|-ultra)?|commit|review|compress)$') { $cave = $m }
+            # caveman 4.x modes: caveman | ultracave | megacave; older 3.x names kept.
+            if ($m -eq 'caveman') { $m = 'full' }
+            if ($m -match '^(lite|full|ultra|ultracave|megacave|wenyan(-lite|-full|-ultra)?|commit|review|compress)$') { $cave = $m }
         }
     } catch {}
 }

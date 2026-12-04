@@ -129,6 +129,8 @@ main() {
     fi
   done
   rm -f "$prev"
+  # auto-update leftovers: the once-a-day stamp and an interrupted download
+  rm -f "$cfg/.statusline-update" "$cfg/statusline.sh.tmp-update" "$cfg/statusline.ps1.tmp-update"
   [ -e "$settings.bak-statusline" ] && echo "Kept $settings.bak-statusline (settings from before the install)."
   echo "Restart Claude Code to apply."
 }

@@ -1,12 +1,17 @@
 # Claude Code statusline (PowerShell): caveman badge | model | ctx | cache timer | 5h | 7d
+# statusline-version: 2026120401
 #
 # Adapts to the terminal width: picks the richest layout that fits (see $Levels).
 # Options (all optional):
 #   -Width 80      fit into 80 columns      -Width 60%   60% of the terminal width
 #   -Level N       force a layout (0 = richest .. 8 = most compact), no auto-fit
-#   -Ttl N         prompt-cache TTL in minutes (default: auto-detected, else 5)
 #   -Reserve N     columns kept free at the right edge (default 4)
 #   -NoCaveman     never show the caveman badge
+#   -NoUpdate      no automatic update (also: $env:CLAUDE_STATUSLINE_NO_UPDATE=1)
+#
+# Auto-update: at most once a day the script starts a hidden copy of itself with
+# -SelfUpdate, which downloads the latest statusline.ps1 from GitHub and replaces this
+# file only if its statusline-version is higher and it parses. Never in a git checkout.
 #
 # This runs every few seconds next to a live TUI, so it must be cheap and must never
 # block: no cmdlets that pull in extra modules (ConvertFrom-Json alone costs ~400 ms
@@ -15,17 +20,43 @@
 param(
     [string]$Width = '',
     [int]$Level = -1,
-    [int]$Ttl = 0,
+    [int]$Ttl = 0,          # no longer used; kept so old commands with -Ttl still run
     [int]$Reserve = 4,
-    [switch]$NoCaveman
+    [switch]$NoCaveman,
+    [switch]$NoUpdate,
+    [switch]$SelfUpdate
 )
 
 # Watchdog: runs on a timer thread, so it fires even if the script is stuck in a
 # blocking call (stdin that never closes, a stalled disk or network path).
 try {
-    $watchdog = [Threading.CancellationTokenSource]::new(4000)
+    $watchdog = [Threading.CancellationTokenSource]::new($(if ($SelfUpdate) { 60000 } else { 4000 }))
     [void]$watchdog.Token.Register([Action][Delegate]::CreateDelegate([Action], [Diagnostics.Process]::GetCurrentProcess(), 'Kill'))
 } catch {}
+
+$UpdateUrl = 'https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/statusline.ps1'
+function ScriptVersion($text) {
+    $m = [regex]::Match($text, 'statusline-version:\s*(\d+)')
+    if ($m.Success) { return [long]$m.Groups[1].Value }
+    return [long]0
+}
+if ($SelfUpdate) {
+    try {
+        $path = $PSCommandPath
+        try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+        $bytes = [Net.WebClient]::new().DownloadData($UpdateUrl)
+        $text = [Text.Encoding]::UTF8.GetString($bytes)
+        $tok = $null; $errs = $null
+        [void][Management.Automation.Language.Parser]::ParseInput($text, [ref]$tok, [ref]$errs)
+        $ok = ($text -match 'Claude Code statusline \(PowerShell\): caveman badge') -and $text.Contains('function Render') -and -not $errs
+        if ($ok -and (ScriptVersion $text) -gt (ScriptVersion ([IO.File]::ReadAllText($path)))) {
+            $tmp = "$path.tmp-update"
+            [IO.File]::WriteAllBytes($tmp, $bytes)
+            [IO.File]::Replace($tmp, $path, [NullString]::Value)
+        }
+    } catch {}
+    exit 0
+}
 
 $Esc = [char]27
 # Glyphs by code point, so the file stays ASCII and does not depend on a BOM.
@@ -101,30 +132,6 @@ function Seg($label, $pct, $reset, $o) {
 }
 function VisLen($s) { return ($s -replace "$Esc\[[0-9;]*m", '').Length }
 
-# Prompt-cache TTL: -Ttl > $env:CLAUDE_CACHE_TTL_MIN > detected from the transcript
-# (a non-zero ephemeral_1h_* means 60 min, ephemeral_5m_* means 5 min) > 5.
-function Get-Ttl($path) {
-    if ($Ttl -gt 0) { return $Ttl }
-    if ($env:CLAUDE_CACHE_TTL_MIN -match '^\d+$') { return [int]$env:CLAUDE_CACHE_TTL_MIN }
-    try {
-        $fs = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite, Delete')
-        try {
-            $n = [int][math]::Min($fs.Length, 400000)
-            if ($n -gt 0) {
-                [void]$fs.Seek(-$n, [IO.SeekOrigin]::End)
-                $buf = [byte[]]::new($n)
-                $r = $fs.Read($buf, 0, $n)
-                $s = [Text.Encoding]::GetEncoding(28591).GetString($buf, 0, $r)
-                $m = [regex]::Match($s, '"ephemeral_(1h|5m)_input_tokens":[1-9]', 'RightToLeft')
-                if ($m.Success) {
-                    if ($m.Groups[1].Value -eq '1h') { return 60 } else { return 5 }
-                }
-            }
-        } finally { $fs.Dispose() }
-    } catch {}
-    return 5
-}
-
 # ---------------------------------------------------------------- data
 $modelName = Txt (Obj $raw 'model') 'display_name'
 $ctx = Num (Obj $raw 'context_window') 'used_percentage'
@@ -132,20 +139,22 @@ $fiveObj = Obj $raw 'five_hour'; $five = Num $fiveObj 'used_percentage'; $fiveRe
 $sevenObj = Obj $raw 'seven_day'; $seven = Num $sevenObj 'used_percentage'; $sevenReset = ResetAt $sevenObj
 
 $cacheTxt = ''; $cacheCol = 78
-$tp = Txt $raw 'transcript_path'
-if ($tp) {
-    try {
-        if ([IO.File]::Exists($tp)) {
-            $ttlMin = Get-Ttl $tp
-            $age = [DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($tp)
-            $left = $ttlMin - $age.TotalMinutes
-            if ($left -le 0) { $cacheCol = 240; $cacheTxt = 'cold' }
-            else {
-                $cacheCol = if ($left -le 1) { 196 } elseif ($left -le $ttlMin * 0.2) { 214 } else { 78 }
-                $cacheTxt = ('{0}m' -f [int][math]::Ceiling($left))
-            }
-        }
-    } catch {}
+function SetCache($left, $ttlMin) {
+    if ($left -le 0) { $script:cacheCol = 240; $script:cacheTxt = 'cold'; return }
+    $script:cacheCol = if ($left -le 1) { 196 } elseif ($left -le $ttlMin * 0.2) { 214 } else { 78 }
+    $script:cacheTxt = ('{0}m' -f [int][math]::Ceiling($left))
+}
+# Cache timer from "prompt_cache", which Claude Code (v2.1.251+) computes from the API's
+# cache token counts: expires_at is when the main conversation's cache goes cold (epoch
+# seconds; null when the last response had no cache tokens), ttl is "5m" or "1h",
+# caching_observed false means caching is off. Subagents are not counted. Absent before the
+# first API response and in older versions: no timer then.
+$pc = Obj $raw 'prompt_cache'
+if ($pc -and $pc -notmatch '"caching_observed"\s*:\s*false') {
+    $ttlMin = if ((Txt $pc 'ttl') -eq '1h') { 60 } else { 5 }
+    $exp = Num $pc 'expires_at'
+    $left = if ($null -ne $exp) { ($exp - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) / 60.0 } else { 0 }
+    SetCache $left $ttlMin
 }
 
 # Caveman badge: shown only when the caveman plugin is installed and active
@@ -245,4 +254,27 @@ if ([Console]::IsOutputRedirected) {
 } else {
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
     [Console]::Write($out)
+}
+
+# ---------------------------------------------------------------- auto-update
+# After the line is written, so it never delays it. A stamp file next to the script
+# limits the check to once a day (it is touched first, so parallel sessions do not all
+# start one). The child is started through ShellExecute: it inherits no handles, so it
+# does not hold Claude Code's stdout pipe open, and gets a hidden window.
+if (-not $NoUpdate -and -not $env:CLAUDE_STATUSLINE_NO_UPDATE -and $PSCommandPath -and
+        [Environment]::OSVersion.Platform -eq 'Win32NT') {
+    try {
+        $dir = [IO.Path]::GetDirectoryName($PSCommandPath)
+        $git = [IO.Path]::Combine($dir, '.git')
+        $stamp = [IO.Path]::Combine($dir, '.statusline-update')
+        if (-not ([IO.Directory]::Exists($git) -or [IO.File]::Exists($git)) -and
+                (-not [IO.File]::Exists($stamp) -or ([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($stamp)).TotalHours -ge 24)) {
+            [IO.File]::WriteAllText($stamp, [DateTime]::UtcNow.ToString('o'))
+            $psi = [Diagnostics.ProcessStartInfo]::new([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName)
+            $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $PSCommandPath + '" -SelfUpdate'
+            $psi.UseShellExecute = $true
+            $psi.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+            [void][Diagnostics.Process]::Start($psi)
+        }
+    } catch {}
 }

@@ -152,6 +152,10 @@
             }
         }
         if (Test-Path -LiteralPath $prev) { Remove-Item -LiteralPath $prev -Force }
+        # Auto-update leftovers: the once-a-day stamp and an interrupted download.
+        foreach ($f in (Join-Path $cfgDir '.statusline-update'), "$target.tmp-update", (Join-Path $cfgDir 'statusline.sh.tmp-update')) {
+            if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force }
+        }
         if (Test-Path -LiteralPath "$settings.bak-statusline") { Write-Host "Kept $settings.bak-statusline (settings from before the install)." }
         Write-Host "Restart Claude Code to apply."
     } catch {

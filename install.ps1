@@ -9,6 +9,9 @@
 #   statusline.prev.json           the previous "statusLine" value
 #   statusline.ps1.bak-statusline  a different statusline.ps1 that was already there
 #
+# Without the caveman badge (a parameter cannot be passed through `irm | iex`):
+#   $env:STATUSLINE_NO_CAVEMAN = 1; irm https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install.ps1 | iex
+#
 # Everything runs inside a script block and never calls `exit`, because under
 # `irm | iex` the code runs in the user's own shell session.
 & {
@@ -21,6 +24,7 @@
     $settings = Join-Path $cfgDir 'settings.json'
     $target = Join-Path $cfgDir 'statusline.ps1'
     $prev = Join-Path $cfgDir 'statusline.prev.json'
+    $noCaveman = $env:STATUSLINE_NO_CAVEMAN -match '^(1|true|yes)$'
 
     function IsOurScript($path) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
@@ -144,6 +148,7 @@
         # script is launched on every refresh.
         $shell = if (Get-Command pwsh -ErrorAction SilentlyContinue) { 'pwsh' } else { 'powershell' }
         $cmd = "$shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$target`""
+        if ($noCaveman) { $cmd += ' -NoCaveman' }
         $cmdJson = '"' + ($cmd -replace '\\', '\\' -replace '"', '\"') + '"'
         $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
         $value = "{$nl    `"type`": `"command`",$nl    `"command`": $cmdJson,$nl    `"refreshInterval`": 30$nl  }"
@@ -151,7 +156,19 @@
         # An update leaves an existing entry alone, so options added to it by hand survive.
         $current = [string]$json.statusLine.command
         if ($ours -and $current.Contains($target)) {
-            Write-Host "statusLine in $settings already runs it; left as it is."
+            if ($noCaveman -and $current -notmatch '(?i)-NoCaveman\b') {
+                # Only the flag is added; the rest of the entry, hand edits included, stays.
+                $old = $text.Substring($found.ValStart, $found.ValEnd - $found.ValStart)
+                $m = [regex]::Match($old, '("command"\s*:\s*"(?:[^"\\]|\\.)*)"')
+                if (-not $m.Success) { throw "Could not find the command in statusLine. Nothing was changed." }
+                $val = $old.Substring(0, $m.Index) + $m.Groups[1].Value + ' -NoCaveman"' + $old.Substring($m.Index + $m.Length)
+                $new = SetStatusLine $text $found $val
+                try { $null = $new | ConvertFrom-Json } catch { throw "Could not update $settings safely. Nothing was changed in it." }
+                [IO.File]::WriteAllText($settings, $new, (New-Object Text.UTF8Encoding($bom)))
+                Write-Host "Caveman badge turned off: -NoCaveman added to statusLine in $settings"
+            } else {
+                Write-Host "statusLine in $settings already runs it; left as it is."
+            }
         } else {
             $new = SetStatusLine $text $found $value
             try { $null = $new | ConvertFrom-Json } catch { throw "Could not update $settings safely. Nothing was changed in it." }

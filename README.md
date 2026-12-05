@@ -3,10 +3,12 @@
 A Claude Code statusline that shows, in one line:
 
 ```
-[CAVEMAN:ULTRA] │ Sonnet 5.5 │ ctx ████░░░░░░ 42% │ ◷ 60m │ 5h ██████░░░░ 63% ↻2h04m │ 7d ██░░░░░░░░ 18% ↻3d20h
+[CAVEMAN:ULTRA] │ Sonnet 5.5 │ ctx ████░░░░░░ 42% │ ↯ 91% │ ◷ 60m │ 5h ██████░░░░ 63% ↻2h04m │ 7d ██░░░░░░░░ 18% ↻3d20h
 ```
 
 - `ctx` – context window usage
+- `↯ 91%` – prompt cache hit ratio for the session: share of input tokens read from the cache (`prompt_cache.hit_ratio`).
+  Green from 80%, yellow from 50%, red below. Kept at every width. Not shown when caching is off or Claude Code does not send it.
 - `◷ 60m` – minutes left in the prompt cache (counts down while idle, `cold` when expired), from the
   `prompt_cache` data Claude Code sends (v2.1.251 or later; not shown on older versions or before the first reply).
 - `5h` / `7d` – subscription rate limits with time until reset (only shown if Claude Code provides them)
@@ -29,6 +31,20 @@ Linux / macOS:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install.sh | bash
 ```
+
+Without the caveman badge, add the option to the same line:
+
+```powershell
+$env:STATUSLINE_NO_CAVEMAN = 1; irm https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install.ps1 | iex
+```
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install.sh | bash -s -- --no-caveman
+```
+
+It adds `-NoCaveman` / `--no-caveman` to the `command` in `settings.json`. On an existing install only that flag is
+added; the rest of your `statusLine` entry is left as it is. The badge is also hidden on its own when the caveman
+plugin is not installed or not active.
 
 Then restart Claude Code. The script updates itself (see [Auto-update](#auto-update)); to update by
 hand, run the same line again: it replaces the script and leaves your `statusLine` entry as it is.
@@ -69,6 +85,41 @@ curl -fsSL https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/unin
   terminal to ask on, it leaves it alone.
 - The statusline script, `statusline.prev.json` and the auto-update stamp `.statusline-update` are deleted; a script that the installer moved aside is
   put back. `settings.json.bak-statusline` is kept.
+
+## Recommended: caveman
+
+The `[CAVEMAN:…]` badge shows the mode of the [caveman](https://github.com/JuliusBrussee/caveman) plugin, which makes
+Claude answer tersely and saves output tokens. The statusline installer does not install it; a separate script does:
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install-caveman.ps1 | iex
+```
+
+Linux / macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install-caveman.sh | bash
+```
+
+- Installs `caveman@caveman` with the `claude` CLI, or updates it to the latest version if it is already installed.
+- Turns on auto-update for the caveman marketplace, so Claude Code keeps the plugin current.
+- Sets the default mode to `ultracave` (`env.CAVEMAN_DEFAULT_MODE` in `settings.json`). A mode you already set is kept.
+  For another mode (`caveman`, `ultracave`, `megacave`, `manual` or `off`):
+
+  ```powershell
+  $env:CAVEMAN_DEFAULT_MODE = 'megacave'; irm https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install-caveman.ps1 | iex
+  ```
+
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install-caveman.sh | bash -s -- --mode megacave
+  ```
+
+- A copy of `settings.json` is saved first as `settings.json.bak-caveman`. Needs Claude Code's `claude` command, and on
+  Linux / macOS `jq` or `node`.
+
+Caveman changes how Claude answers in every session. Remove it with `claude plugin uninstall caveman@caveman`.
 
 ## Auto-update
 
@@ -125,11 +176,11 @@ The line is fitted to the terminal width (`$COLUMNS`). When it does not fit, the
 | Level | Change |
 |-------|--------|
 | 0 | full: 10-cell bars + reset times |
-| 1 | drop reset times |
-| 2 | 5-cell bars |
-| 3 | percent only (no bars) |
-| 4 | model shortened: `Sonnet 5.5` → `S5.5` |
-| 5 | caveman badge shortened: `[C:U]` |
+| 1 | caveman badge shortened: `[C:U]` |
+| 2 | model shortened: `Sonnet 5.5` → `S5.5` |
+| 3 | 5-cell bars |
+| 4 | percent only (no bars) |
+| 5 | drop reset times |
 | 6 | drop model |
 | 7 | drop caveman badge |
 | 8 | drop `7d` |

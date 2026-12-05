@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Claude Code statusline (bash): caveman badge | model | ctx | cache timer | 5h | 7d
-# statusline-version: 2026120401
+# Claude Code statusline (bash): caveman badge | model | ctx | cache hit | cache timer | 5h | 7d
+# statusline-version: 2026120501
 #
 # Adapts to the terminal width: picks the richest layout that fits (see set_level).
 # Needs jq or node to parse the JSON Claude Code sends on stdin.
@@ -36,7 +36,7 @@ input=""
 esc=$'\033'
 
 # ---------------------------------------------------------------- parse JSON
-MODEL=""; CTX=""; H5=""; H5_LEFT=""; D7=""; D7_LEFT=""; PC=""; PC_LEFT=""; PC_TTL=""; PC_OBS=""
+MODEL=""; CTX=""; H5=""; H5_LEFT=""; D7=""; D7_LEFT=""; PC=""; PC_LEFT=""; PC_TTL=""; PC_OBS=""; PC_HIT=""
 if command -v jq >/dev/null 2>&1; then
   eval "$(printf '%s' "$input" | jq -r '
     def secs: if . == null then "" else (try (
@@ -51,7 +51,8 @@ if command -v jq >/dev/null 2>&1; then
     @sh "PC=\(if .prompt_cache then 1 else "" end)",
     @sh "PC_LEFT=\(.prompt_cache.expires_at | secs)",
     @sh "PC_TTL=\(.prompt_cache.ttl // "")",
-    @sh "PC_OBS=\(.prompt_cache.caching_observed | tostring)"' 2>/dev/null)"
+    @sh "PC_OBS=\(.prompt_cache.caching_observed | tostring)",
+    @sh "PC_HIT=\(.prompt_cache.hit_ratio | if type == "number" then (. * 100 + 0.5 | floor) else "" end)"' 2>/dev/null)"
 elif command -v node >/dev/null 2>&1; then
   eval "$(printf '%s' "$input" | node -e '
     let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
@@ -66,7 +67,8 @@ elif command -v node >/dev/null 2>&1; then
       console.log("H5=" + q(f.used_percentage) + "; H5_LEFT=" + q(secs(f.resets_at)));
       console.log("D7=" + q(w.used_percentage) + "; D7_LEFT=" + q(secs(w.resets_at)));
       const pc = j.prompt_cache;
-      if (pc) console.log("PC=1; PC_LEFT=" + q(secs(pc.expires_at)) + "; PC_TTL=" + q(pc.ttl) + "; PC_OBS=" + q(String(pc.caching_observed)));
+      if (pc) console.log("PC=1; PC_LEFT=" + q(secs(pc.expires_at)) + "; PC_TTL=" + q(pc.ttl) + "; PC_OBS=" + q(String(pc.caching_observed)) +
+        "; PC_HIT=" + q(typeof pc.hit_ratio === "number" ? Math.round(pc.hit_ratio * 100) : ""));
     })')"
 fi
 
@@ -118,6 +120,7 @@ set_cache() { # seconds_left ttl_minutes
 # the last response had no cache tokens), ttl is "5m" or "1h", caching_observed false means
 # caching is off. Subagents are not counted. Absent before the first API response and in
 # older versions: no timer then.
+[ "$PC_OBS" = false ] && PC_HIT=""
 if [ -n "$PC" ] && [ "$PC_OBS" != false ]; then
   if [ "$PC_TTL" = 1h ]; then ttl=60; else ttl=5; fi
   set_cache "${PC_LEFT:-0}" "$ttl"
@@ -148,10 +151,10 @@ short_model() { # "Sonnet 5.5" -> "S5.5"
 set_level() {
   case $1 in
     0) BAR=10 RESET=1 MODEL_M=full  CAVE_M=full  SHOW7=1 ;;
-    1) BAR=10 RESET=0 MODEL_M=full  CAVE_M=full  SHOW7=1 ;;
-    2) BAR=5  RESET=0 MODEL_M=full  CAVE_M=full  SHOW7=1 ;;
-    3) BAR=0  RESET=0 MODEL_M=full  CAVE_M=full  SHOW7=1 ;;
-    4) BAR=0  RESET=0 MODEL_M=short CAVE_M=full  SHOW7=1 ;;
+    1) BAR=10 RESET=1 MODEL_M=full  CAVE_M=short SHOW7=1 ;;
+    2) BAR=10 RESET=1 MODEL_M=short CAVE_M=short SHOW7=1 ;;
+    3) BAR=5  RESET=1 MODEL_M=short CAVE_M=short SHOW7=1 ;;
+    4) BAR=0  RESET=1 MODEL_M=short CAVE_M=short SHOW7=1 ;;
     5) BAR=0  RESET=0 MODEL_M=short CAVE_M=short SHOW7=1 ;;
     6) BAR=0  RESET=0 MODEL_M=none  CAVE_M=short SHOW7=1 ;;
     7) BAR=0  RESET=0 MODEL_M=none  CAVE_M=none  SHOW7=1 ;;
@@ -176,6 +179,10 @@ render() {
     parts+=("$(paint 110 "$s")")
   fi
   [ -n "$CTX" ] && parts+=("$(seg ctx "$CTX" "")")
+  if [ -n "$PC_HIT" ]; then
+    local hc=196; [ "$PC_HIT" -ge 50 ] 2>/dev/null && hc=214; [ "$PC_HIT" -ge 80 ] 2>/dev/null && hc=78
+    parts+=("$(paint "$hc" "↯ $PC_HIT%")")
+  fi
   [ -n "$CACHE_TXT" ] && parts+=("$(paint "$CACHE_COL" "◷ $CACHE_TXT")")
   [ -n "$H5" ] && parts+=("$(seg 5h "$H5" "$H5_LEFT")")
   [ "$SHOW7" = 1 ] && [ -n "$D7" ] && parts+=("$(seg 7d "$D7" "$D7_LEFT")")

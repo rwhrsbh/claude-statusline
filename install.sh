@@ -11,6 +11,10 @@
 #   statusline.prev.json           the previous "statusLine" value
 #   statusline.sh.bak-statusline   a different statusline.sh that was already there
 #
+# Without the caveman badge:
+#   curl -fsSL https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install.sh | bash -s -- --no-caveman
+# (or STATUSLINE_NO_CAVEMAN=1 in the environment)
+#
 # The script needs jq or node to read JSON. If neither is installed it offers to
 # install jq (and installs it without asking when there is no terminal to ask on).
 
@@ -23,6 +27,17 @@ main() {
   if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
     self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   fi
+
+  local no_caveman=0 a
+  case ${STATUSLINE_NO_CAVEMAN:-} in 1|true|yes) no_caveman=1 ;; esac
+  for a in "$@"; do
+    case $a in
+      --no-caveman) no_caveman=1 ;;
+      *) echo "Unknown option: $a (supported: --no-caveman)" >&2; exit 1 ;;
+    esac
+  done
+  # install.ps1 takes it from the environment
+  [ "$no_caveman" = 1 ] && export STATUSLINE_NO_CAVEMAN=1
 
   case "$(uname -s 2>/dev/null)" in
     MINGW*|MSYS*|CYGWIN*)
@@ -72,7 +87,7 @@ main() {
   }
 
   # Reads and edits "statusLine" in a settings file, with jq or node.
-  #   ok F | has F | cmd F | raw F | set F COMMAND
+  #   ok F | has F | cmd F | raw F | set F COMMAND | setcmd F COMMAND (keeps the other keys)
   js() {
     if command -v jq >/dev/null 2>&1; then
       case $1 in
@@ -81,6 +96,8 @@ main() {
         cmd) jq -r '(.statusLine | objects | .command | strings) // empty' "$2" ;;
         raw) jq '.statusLine' "$2" ;;
         set) jq --arg c "$3" '.statusLine = {type: "command", command: $c, refreshInterval: 30}' "$2" > "$2.tmp-statusline" &&
+             cat "$2.tmp-statusline" > "$2" && rm -f "$2.tmp-statusline" ;;
+        setcmd) jq --arg c "$3" '.statusLine.command = $c' "$2" > "$2.tmp-statusline" &&
              cat "$2.tmp-statusline" > "$2" && rm -f "$2.tmp-statusline" ;;
       esac
     else
@@ -94,6 +111,9 @@ main() {
         else if (op === "raw") process.stdout.write(JSON.stringify(s, null, 2) + "\n");
         else if (op === "set") {
           j.statusLine = { type: "command", command: a, refreshInterval: 30 };
+          fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
+        } else if (op === "setcmd") {
+          j.statusLine.command = a;
           fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
         }' "$@"
     fi
@@ -169,10 +189,17 @@ main() {
   echo "Statusline installed: $target"
   # An update leaves an existing entry alone, so options added to it by hand survive.
   if [ "$ours" = 1 ] && [ "${current#*"$target"}" != "$current" ]; then
-    echo "statusLine in $settings already runs it; left as it is."
+    if [ "$no_caveman" = 1 ] && [ "${current#*--no-caveman}" = "$current" ]; then
+      # only the flag is added; the rest of the entry, hand edits included, stays
+      js setcmd "$settings" "$current --no-caveman" || die "could not update $settings"
+      echo "Caveman badge turned off: --no-caveman added to statusLine in $settings"
+    else
+      echo "statusLine in $settings already runs it; left as it is."
+    fi
   else
     [ -s "$settings" ] || echo '{}' > "$settings"
     local cmd="bash \"$target\""
+    [ "$no_caveman" = 1 ] && cmd+=" --no-caveman"
     js set "$settings" "$cmd" || die "could not update $settings"
     echo "statusLine set in $settings"
     echo "  $cmd"

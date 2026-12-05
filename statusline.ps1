@@ -1,5 +1,5 @@
-# Claude Code statusline (PowerShell): caveman badge | model | ctx | cache timer | 5h | 7d
-# statusline-version: 2026120401
+# Claude Code statusline (PowerShell): caveman badge | model | ctx | cache hit | cache timer | 5h | 7d
+# statusline-version: 2026120501
 #
 # Adapts to the terminal width: picks the richest layout that fits (see $Levels).
 # Options (all optional):
@@ -61,7 +61,7 @@ if ($SelfUpdate) {
 $Esc = [char]27
 # Glyphs by code point, so the file stays ASCII and does not depend on a BOM.
 $GFull = [string][char]0x2588; $GEmpty = [string][char]0x2591; $GSep = [string][char]0x2502
-$GReset = [string][char]0x21BB; $GClock = [string][char]0x25F7
+$GReset = [string][char]0x21BB; $GClock = [string][char]0x25F7; $GHit = [string][char]0x21AF
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 
 # Stdin is read as raw bytes: setting [Console]::InputEncoding would change the code
@@ -150,7 +150,10 @@ function SetCache($left, $ttlMin) {
 # caching_observed false means caching is off. Subagents are not counted. Absent before the
 # first API response and in older versions: no timer then.
 $pc = Obj $raw 'prompt_cache'
+$hit = $null   # session cache hit ratio, 0..100
 if ($pc -and $pc -notmatch '"caching_observed"\s*:\s*false') {
+    $h = Num $pc 'hit_ratio'
+    if ($null -ne $h) { $hit = [math]::Max(0, [math]::Min(100, [int][math]::Round($h * 100))) }
     $ttlMin = if ((Txt $pc 'ttl') -eq '1h') { 60 } else { 5 }
     $exp = Num $pc 'expires_at'
     $left = if ($null -ne $exp) { ($exp - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) / 60.0 } else { 0 }
@@ -184,14 +187,14 @@ function ShortModel($n) {
 # ---------------------------------------------------------------- layouts
 # bar = bar width (0 = percent only), reset = show reset time, model/cave = full|short|none, d7 = show 7d
 $Levels = @(
-    @{ bar = 10; reset = $true;  model = 'full';  cave = 'full';  d7 = $true  },
-    @{ bar = 10; reset = $false; model = 'full';  cave = 'full';  d7 = $true  },
-    @{ bar = 5;  reset = $false; model = 'full';  cave = 'full';  d7 = $true  },
-    @{ bar = 0;  reset = $false; model = 'full';  cave = 'full';  d7 = $true  },
-    @{ bar = 0;  reset = $false; model = 'short'; cave = 'full';  d7 = $true  },
-    @{ bar = 0;  reset = $false; model = 'short'; cave = 'short'; d7 = $true  },
-    @{ bar = 0;  reset = $false; model = 'none';  cave = 'short'; d7 = $true  },
-    @{ bar = 0;  reset = $false; model = 'none';  cave = 'none';  d7 = $true  },
+    @{ bar = 10; reset = $true;  model = 'full';  cave = 'full';  d7 = $true },
+    @{ bar = 10; reset = $true;  model = 'full';  cave = 'short'; d7 = $true },
+    @{ bar = 10; reset = $true;  model = 'short'; cave = 'short'; d7 = $true },
+    @{ bar = 5;  reset = $true;  model = 'short'; cave = 'short'; d7 = $true },
+    @{ bar = 0;  reset = $true;  model = 'short'; cave = 'short'; d7 = $true },
+    @{ bar = 0;  reset = $false; model = 'short'; cave = 'short'; d7 = $true },
+    @{ bar = 0;  reset = $false; model = 'none';  cave = 'short'; d7 = $true },
+    @{ bar = 0;  reset = $false; model = 'none';  cave = 'none';  d7 = $true },
     @{ bar = 0;  reset = $false; model = 'none';  cave = 'none';  d7 = $false }
 )
 
@@ -210,6 +213,10 @@ function Render($o) {
         $p += Paint 110 $mn
     }
     if ($null -ne $ctx) { $p += Seg 'ctx' $ctx $null $o }
+    if ($null -ne $hit) {
+        $hc = if ($hit -ge 80) { 78 } elseif ($hit -ge 50) { 214 } else { 196 }
+        $p += Paint $hc "$GHit $hit%"
+    }
     if ($cacheTxt) { $p += Paint $cacheCol "$GClock $cacheTxt" }
     if ($null -ne $five) { $p += Seg '5h' $five $fiveReset $o }
     if ($o.d7 -and $null -ne $seven) { $p += Seg '7d' $seven $sevenReset $o }

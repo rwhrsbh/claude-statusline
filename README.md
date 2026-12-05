@@ -83,6 +83,9 @@ curl -fsSL https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/unin
 - If `statusLine` is this statusline, it is removed and the one you had before the install is restored.
 - If `statusLine` is something else, the uninstaller tells you and asks before removing it. With no
   terminal to ask on, it leaves it alone.
+- If the caveman plugin is installed, the uninstaller asks whether to remove it too, and keeps it when there is no
+  terminal to ask on. To decide up front: `$env:STATUSLINE_UNINSTALL_CAVEMAN = 1` (remove) or `0` (keep) before the
+  PowerShell line, `bash -s -- --with-caveman` or `--keep-caveman` after the curl line.
 - The statusline script, `statusline.prev.json` and the auto-update stamp `.statusline-update` are deleted; a script that the installer moved aside is
   put back. `settings.json.bak-statusline` is kept.
 
@@ -119,7 +122,20 @@ curl -fsSL https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/inst
 - A copy of `settings.json` is saved first as `settings.json.bak-caveman`. Needs Claude Code's `claude` command, and on
   Linux / macOS `jq` or `node`.
 
-Caveman changes how Claude answers in every session. Remove it with `claude plugin uninstall caveman@caveman`.
+Caveman changes how Claude answers in every session. To remove it (the statusline stays):
+
+```powershell
+irm https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/uninstall-caveman.ps1 | iex
+```
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/uninstall-caveman.sh | bash
+```
+
+It uninstalls the plugin and its marketplace, removes `CAVEMAN_DEFAULT_MODE` and the marketplace entry from
+`settings.json` (copy in `settings.json.bak-caveman`), and deletes caveman's mode flag, so the badge goes away.
+Caveman's history (`.caveman-history.jsonl`, `.caveman-mode-log.jsonl`) is kept; `$env:CAVEMAN_PURGE = 1` /
+`bash -s -- --purge` deletes it too.
 
 ## Auto-update
 

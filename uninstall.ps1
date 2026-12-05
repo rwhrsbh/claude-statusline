@@ -8,11 +8,16 @@
 # - statusline.ps1 / statusline.sh and statusline.prev.json are deleted; a
 #   statusline script that the install had moved aside is put back.
 # - settings.json.bak-statusline is left in place.
+# - The caveman plugin: if it is installed, you are asked whether to remove it too (it is
+#   kept when there is nobody to ask). To decide up front:
+#     $env:STATUSLINE_UNINSTALL_CAVEMAN = 1   also remove caveman (runs uninstall-caveman.ps1)
+#     $env:STATUSLINE_UNINSTALL_CAVEMAN = 0   keep caveman
 #
 # Everything runs inside a script block and never calls `exit`, because under
 # `irm | iex` the code runs in the user's own shell session.
 & {
     $ErrorActionPreference = 'Stop'
+    $base = 'https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main'
     $marker = 'Claude Code statusline \((PowerShell|bash)\): caveman badge'
 
     $cfgDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME '.claude' }
@@ -157,7 +162,31 @@
             if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force }
         }
         if (Test-Path -LiteralPath "$settings.bak-statusline") { Write-Host "Kept $settings.bak-statusline (settings from before the install)." }
-        Write-Host "Restart Claude Code to apply."
+
+        # ---- the caveman plugin: removed only when asked for
+        $choice = [string]$env:STATUSLINE_UNINSTALL_CAVEMAN
+        $claudeExe = Get-Command claude -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        $hasCaveman = $false
+        if ($claudeExe) { $hasCaveman = [bool]((& $claudeExe.Source plugin list --json 2>$null | Out-String) -match '"id"\s*:\s*"caveman@caveman"') }
+        $removeCaveman = $false
+        if ($choice -match '^(1|true|yes)$') { $removeCaveman = $true }
+        elseif ($choice -match '^(0|false|no)$') { if ($hasCaveman) { Write-Host 'Kept the caveman plugin.' } }
+        elseif ($hasCaveman) {
+            $answer = Ask 'The caveman plugin is installed. Remove it too?'
+            if ($answer) { $removeCaveman = $true }
+            elseif ($null -eq $answer) { Write-Host 'Kept the caveman plugin (nobody to ask). To remove it: uninstall-caveman.ps1' }
+            else { Write-Host 'Kept the caveman plugin.' }
+        }
+        if ($removeCaveman) {
+            $local = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'uninstall-caveman.ps1' } else { '' }
+            if ($local -and (Test-Path -LiteralPath $local)) { & $local }
+            else {
+                try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+                Invoke-RestMethod "$base/uninstall-caveman.ps1" | Invoke-Expression
+            }
+        } else {
+            Write-Host "Restart Claude Code to apply."
+        }
     } catch {
         Write-Host "Uninstall failed: $($_.Exception.Message)" -ForegroundColor Red
     }

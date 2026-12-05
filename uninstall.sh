@@ -9,6 +9,11 @@
 # - statusline.sh / statusline.ps1 and statusline.prev.json are deleted; a
 #   statusline script that the install had moved aside is put back.
 # - settings.json.bak-statusline is left in place.
+# - The caveman plugin: if it is installed, you are asked whether to remove it too (it is
+#   kept when there is no terminal to ask on). To decide up front:
+#     ... | bash -s -- --with-caveman   also remove caveman (runs uninstall-caveman.sh)
+#     ... | bash -s -- --keep-caveman   keep caveman
+#   (or STATUSLINE_UNINSTALL_CAVEMAN=1 / 0)
 # On Windows (Git Bash) it hands over to uninstall.ps1.
 
 # Everything is in main(), called on the last line, so a download that is cut off
@@ -20,6 +25,17 @@ main() {
   if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
     self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   fi
+
+  local cave_choice=${STATUSLINE_UNINSTALL_CAVEMAN:-} a
+  for a in "$@"; do
+    case $a in
+      --with-caveman) cave_choice=1 ;;
+      --keep-caveman) cave_choice=0 ;;
+      *) echo "Unknown option: $a (supported: --with-caveman, --keep-caveman)" >&2; exit 1 ;;
+    esac
+  done
+  # uninstall.ps1 takes it from the environment
+  [ -n "$cave_choice" ] && export STATUSLINE_UNINSTALL_CAVEMAN=$cave_choice
 
   case "$(uname -s 2>/dev/null)" in
     MINGW*|MSYS*|CYGWIN*)
@@ -132,7 +148,36 @@ main() {
   # auto-update leftovers: the once-a-day stamp and an interrupted download
   rm -f "$cfg/.statusline-update" "$cfg/statusline.sh.tmp-update" "$cfg/statusline.ps1.tmp-update"
   [ -e "$settings.bak-statusline" ] && echo "Kept $settings.bak-statusline (settings from before the install)."
-  echo "Restart Claude Code to apply."
+
+  # ---- the caveman plugin: removed only when asked for
+  local has_cave=0 remove_cave=0
+  command -v claude >/dev/null 2>&1 && claude plugin list --json 2>/dev/null | grep -q '"id": *"caveman@caveman"' && has_cave=1
+  case $cave_choice in
+    1|true|yes) remove_cave=1 ;;
+    0|false|no) [ "$has_cave" = 1 ] && echo "Kept the caveman plugin." ;;
+    *)
+      if [ "$has_cave" = 1 ]; then
+        ask "The caveman plugin is installed. Remove it too?"
+        case $? in
+          0) remove_cave=1 ;;
+          2) echo "Kept the caveman plugin (no terminal to ask on). To remove it: uninstall-caveman.sh" ;;
+          *) echo "Kept the caveman plugin." ;;
+        esac
+      fi ;;
+  esac
+  if [ "$remove_cave" = 1 ]; then
+    if [ -n "$self_dir" ] && [ -f "$self_dir/uninstall-caveman.sh" ]; then
+      bash "$self_dir/uninstall-caveman.sh"
+    elif command -v curl >/dev/null 2>&1; then
+      curl -fsSL "$base/uninstall-caveman.sh" | bash
+    elif command -v wget >/dev/null 2>&1; then
+      wget -qO- "$base/uninstall-caveman.sh" | bash
+    else
+      echo "need curl or wget to run uninstall-caveman.sh; the caveman plugin was kept." >&2
+    fi
+  else
+    echo "Restart Claude Code to apply."
+  fi
 }
 
 main "$@"

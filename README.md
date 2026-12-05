@@ -20,6 +20,18 @@ Two equivalent implementations: `statusline.ps1` (Windows PowerShell 5.1+/7) and
 
 One line, pasted into a terminal. Nothing to clone.
 
+**Recommended: statusline + [caveman](#recommended-caveman)** in one go:
+
+```powershell
+irm https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install.ps1 | iex; irm https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install-caveman.ps1 | iex
+```
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install.sh | bash && curl -fsSL https://raw.githubusercontent.com/rwhrsbh/claude-statusline/main/install-caveman.sh | bash
+```
+
+Statusline only:
+
 Windows (PowerShell):
 
 ```powershell
